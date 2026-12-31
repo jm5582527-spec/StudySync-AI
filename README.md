@@ -6,6 +6,7 @@
 </p>
 
 ---
+Live Website Link : https://studysync-ai-edu.vercel.app
 
 ## 🚀 About the Project
 
