@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -47,6 +47,7 @@ export default function DashboardLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
+  const notifRef = useRef(null);
 
   const navItems = user?.role === 'admin' ? adminNav : studentNav;
 
@@ -63,6 +64,24 @@ export default function DashboardLayout() {
   useEffect(() => {
     loadNotifications();
   }, [user]);
+
+  useEffect(() => {
+    if (!notifOpen) return;
+    const handleClickOutside = (e) => {
+      if (notifRef.current && !notifRef.current.contains(e.target)) {
+        setNotifOpen(false);
+      }
+    };
+    const handleEscape = (e) => {
+      if (e.key === 'Escape') setNotifOpen(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [notifOpen]);
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
@@ -203,14 +222,17 @@ export default function DashboardLayout() {
 
           <div className="flex items-center gap-3">
             {user?.role === 'student' && (
-              <div className="relative">
+              <div className="relative" ref={notifRef}>
                 <button
+                  type="button"
                   onClick={() => {
-                    setNotifOpen(!notifOpen);
-                    if (!notifOpen) loadNotifications();
+                    const next = !notifOpen;
+                    setNotifOpen(next);
+                    if (next) loadNotifications();
                   }}
                   className="relative p-2.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-[#EFF6FF] transition"
                   aria-label="Notifications"
+                  aria-expanded={notifOpen}
                 >
                   <Bell className="w-4 h-4 text-[#1746A2]" />
                   {unreadCount > 0 && (
@@ -226,14 +248,25 @@ export default function DashboardLayout() {
                       <span className="font-semibold text-sm text-[#1746A2]">
                         Notifications ({unreadCount} unread)
                       </span>
-                      {unreadCount > 0 && (
+                      <div className="flex items-center gap-2">
+                        {unreadCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={handleMarkAllRead}
+                            className="text-xs font-medium text-[#1746A2] hover:underline flex items-center gap-1"
+                          >
+                            <Check className="w-3.5 h-3.5" /> Mark all read
+                          </button>
+                        )}
                         <button
-                          onClick={handleMarkAllRead}
-                          className="text-xs font-medium text-[#1746A2] hover:underline flex items-center gap-1"
+                          type="button"
+                          onClick={() => setNotifOpen(false)}
+                          className="p-1 rounded-lg text-[#252B36]/60 hover:bg-[#DBEAFE] hover:text-[#1746A2]"
+                          aria-label="Close notifications"
                         >
-                          <Check className="w-3.5 h-3.5" /> Mark all read
+                          <X className="w-3.5 h-3.5" />
                         </button>
-                      )}
+                      </div>
                     </div>
                     <div className="max-h-80 overflow-y-auto divide-y divide-[#E2E8F0]">
                       {notifications.length === 0 ? (

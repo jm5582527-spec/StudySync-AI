@@ -37,12 +37,15 @@ export default function RegisterPage() {
     }
     setLoading(true);
     try {
-      const user = await register(form);
-      if (!user || !localStorage.getItem('studysync_token')) {
+      const createdUser = await register(form);
+      if (!createdUser) {
         setError('Unable to reach the backend API. Please try again.');
         return;
       }
-      navigate('/dashboard');
+      navigate('/login', {
+        replace: true,
+        state: { registered: true, email: form.email },
+      });
     } catch (err) {
       const detail = err.response?.data?.detail;
       if (Array.isArray(detail)) {

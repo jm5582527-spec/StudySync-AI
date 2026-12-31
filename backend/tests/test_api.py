@@ -210,7 +210,7 @@ def test_academic_flow_planner_prediction_and_ai():
     )
     assert conflict.status_code == 409
 
-    # Tasks CRUD
+    # Tasks CRUD (create, update fields, toggle status, delete)
     task = client.post(
         "/api/v1/tasks/",
         json={
@@ -223,6 +223,43 @@ def test_academic_flow_planner_prediction_and_ai():
         headers=headers,
     )
     assert task.status_code == 201
+    task_id = task.json()["id"]
+
+    task_edit = client.put(
+        f"/api/v1/tasks/{task_id}",
+        json={"title": "Problem Set 1 Updated", "status": "completed"},
+        headers=headers,
+    )
+    assert task_edit.status_code == 200
+    assert task_edit.json()["title"] == "Problem Set 1 Updated"
+    assert task_edit.json()["status"] == "completed"
+
+    # Examinations + Notifications
+    exam = client.post(
+        "/api/v1/examinations/",
+        json={
+            "subject_id": sub["id"],
+            "exam_name": "Linear Algebra Midterm",
+            "exam_date": (date.today() + timedelta(days=2)).isoformat(),
+            "exam_time": "10:00",
+            "syllabus_topics": "Eigenvalues, Vector Spaces",
+            "checklist": [{"item": "Review Ch 1", "done": False}],
+        },
+        headers=headers,
+    )
+    assert exam.status_code == 201
+
+    notifs = client.get("/api/v1/notifications/", headers=headers)
+    assert notifs.status_code == 200
+    assert len(notifs.json()) >= 1
+    first_notif_id = notifs.json()[0]["id"]
+    mark_read = client.patch(f"/api/v1/notifications/{first_notif_id}/read", headers=headers)
+    assert mark_read.status_code == 200
+    assert mark_read.json()["is_read"] is True
+
+    # Forgot password returns 503 when SMTP is not configured (never fakes email delivery)
+    fp = client.post("/api/v1/auth/forgot-password", json={"email": "student3@test.edu"})
+    assert fp.status_code == 503
 
     # Prediction refuses with < 3 records
     pred_low = client.get("/api/v1/prediction/", headers=headers)

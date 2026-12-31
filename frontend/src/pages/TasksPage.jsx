@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckSquare, Plus, Trash2, CheckCircle2, Circle } from 'lucide-react';
+import { CheckSquare, Plus, Trash2, CheckCircle2, Circle, Edit3 } from 'lucide-react';
 import api from '../services/api';
 
 const TASK_TYPES = ['Assignment', 'Homework', 'Revision', 'Project', 'Practice', 'Other'];
@@ -11,22 +11,24 @@ const FILTERS = [
   { key: 'high_priority', label: 'High Priority' },
 ];
 
+const emptyForm = () => ({
+  subject_id: '',
+  title: '',
+  description: '',
+  task_type: 'Assignment',
+  priority: 'medium',
+  due_date: new Date().toISOString().slice(0, 10),
+  estimated_minutes: 60,
+});
+
 export default function TasksPage() {
   const [tasks, setTasks] = useState([]);
   const [subjects, setSubjects] = useState([]);
   const [filterBy, setFilterBy] = useState('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-
-  const [form, setForm] = useState({
-    subject_id: '',
-    title: '',
-    description: '',
-    task_type: 'Assignment',
-    priority: 'medium',
-    due_date: new Date().toISOString().slice(0, 10),
-    estimated_minutes: 60,
-  });
+  const [editingTaskId, setEditingTaskId] = useState(null);
+  const [form, setForm] = useState(emptyForm);
 
   const loadTasks = async (filter = filterBy) => {
     try {
@@ -36,8 +38,8 @@ export default function TasksPage() {
       ]);
       setTasks(tRes.data);
       setSubjects(sRes.data);
-    } catch {
-      setError('Failed to load tasks.');
+    } catch (err) {
+      setError(err.response?.data?.detail || 'Failed to load tasks.');
     } finally {
       setLoading(false);
     }
@@ -47,39 +49,65 @@ export default function TasksPage() {
     loadTasks(filterBy);
   }, [filterBy]);
 
-  const handleCreate = async (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
     setError('');
+    const payload = {
+      ...form,
+      subject_id: form.subject_id ? Number(form.subject_id) : null,
+      estimated_minutes: Number(form.estimated_minutes) || 60,
+    };
     try {
-      await api.post('/tasks/', {
-        ...form,
-        subject_id: form.subject_id ? Number(form.subject_id) : null,
-        estimated_minutes: Number(form.estimated_minutes),
-      });
-      setForm({ ...form, title: '', description: '' });
+      if (editingTaskId) {
+        await api.put(`/tasks/${editingTaskId}`, payload);
+        setEditingTaskId(null);
+      } else {
+        await api.post('/tasks/', payload);
+      }
+      setForm(emptyForm());
       await loadTasks(filterBy);
     } catch (err) {
-      setError(err.response?.data?.detail || 'Could not create task.');
+      setError(err.response?.data?.detail || 'Could not save task.');
     }
   };
 
+  const handleStartEdit = (task) => {
+    setError('');
+    setEditingTaskId(task.id);
+    setForm({
+      subject_id: task.subject_id ? String(task.subject_id) : '',
+      title: task.title,
+      description: task.description || '',
+      task_type: task.task_type,
+      priority: task.priority,
+      due_date: task.due_date,
+      estimated_minutes: task.estimated_minutes,
+    });
+  };
+
   const handleToggle = async (task) => {
+    setError('');
     try {
       await api.put(`/tasks/${task.id}`, {
         status: task.status === 'completed' ? 'pending' : 'completed',
       });
       await loadTasks(filterBy);
-    } catch {
-      setError('Could not update task.');
+    } catch (err) {
+      setError(err.response?.data?.detail || 'Could not update task.');
     }
   };
 
   const handleDelete = async (id) => {
+    setError('');
     try {
       await api.delete(`/tasks/${id}`);
+      if (editingTaskId === id) {
+        setEditingTaskId(null);
+        setForm(emptyForm());
+      }
       await loadTasks(filterBy);
-    } catch {
-      setError('Could not delete task.');
+    } catch (err) {
+      setError(err.response?.data?.detail || 'Could not delete task.');
     }
   };
 
@@ -99,10 +127,12 @@ export default function TasksPage() {
       )}
 
       <form
-        onSubmit={handleCreate}
+        onSubmit={handleSave}
         className="bg-white rounded-2xl p-6 border border-[#E2E8F0] shadow-sm space-y-4"
       >
-        <h2 className="text-base font-bold text-[#252B36]">Create Task</h2>
+        <h2 className="text-base font-bold text-[#252B36]">
+          {editingTaskId ? 'Edit Task' : 'Create Task'}
+        </h2>
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <input
             required
@@ -164,12 +194,26 @@ export default function TasksPage() {
             className="px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] text-sm"
           />
         </div>
-        <button
-          type="submit"
-          className="px-5 py-2.5 rounded-xl bg-[#1746A2] text-white text-sm font-semibold hover:bg-[#123882] transition inline-flex items-center gap-2"
-        >
-          <Plus className="w-4 h-4" /> Add Task
-        </button>
+        <div className="flex items-center gap-3">
+          <button
+            type="submit"
+            className="px-5 py-2.5 rounded-xl bg-[#1746A2] text-white text-sm font-semibold hover:bg-[#123882] transition inline-flex items-center gap-2"
+          >
+            <Plus className="w-4 h-4" /> {editingTaskId ? 'Update Task' : 'Add Task'}
+          </button>
+          {editingTaskId && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingTaskId(null);
+                setForm(emptyForm());
+              }}
+              className="px-4 py-2.5 rounded-xl border border-[#E2E8F0] text-sm font-medium hover:bg-[#EFF6FF]"
+            >
+              Cancel
+            </button>
+          )}
+        </div>
       </form>
 
       {/* Filters */}
@@ -205,6 +249,7 @@ export default function TasksPage() {
           tasks.map((t) => (
             <div key={t.id} className="p-4 flex items-center justify-between gap-4">
               <button
+                type="button"
                 onClick={() => handleToggle(t)}
                 className="flex items-start gap-3 text-left min-w-0"
               >
@@ -235,13 +280,23 @@ export default function TasksPage() {
                   )}
                 </div>
               </button>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <span className="px-2.5 py-1 rounded-lg bg-[#EFF6FF] text-[#1746A2] text-xs font-semibold capitalize">
                   {t.priority}
                 </span>
                 <button
+                  type="button"
+                  onClick={() => handleStartEdit(t)}
+                  className="p-1.5 rounded-lg hover:bg-[#EFF6FF] text-[#1746A2]"
+                  title="Edit task"
+                >
+                  <Edit3 className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
                   onClick={() => handleDelete(t.id)}
                   className="p-1.5 rounded-lg hover:bg-red-50 text-red-600"
+                  title="Delete task"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -253,4 +308,3 @@ export default function TasksPage() {
     </div>
   );
 }
-

@@ -41,8 +41,13 @@ export default function ExamsPage() {
     e.preventDefault();
     setError('');
     setMessage('');
-    if (!form.subject_id) {
-      setError('Please create a subject first before adding an examination.');
+    const subId = Number(form.subject_id);
+    if (!form.subject_id || !Number.isInteger(subId) || subId <= 0) {
+      setError('Please select a valid subject (or create one in Subjects & Topics first).');
+      return;
+    }
+    if (!form.exam_date) {
+      setError('Please choose an examination date.');
       return;
     }
     const checklist = form.checklist_text
@@ -53,11 +58,11 @@ export default function ExamsPage() {
 
     try {
       await api.post('/examinations/', {
-        subject_id: Number(form.subject_id),
-        exam_name: form.exam_name,
+        subject_id: subId,
+        exam_name: form.exam_name.trim(),
         exam_date: form.exam_date,
-        exam_time: form.exam_time,
-        syllabus_topics: form.syllabus_topics,
+        exam_time: form.exam_time || '09:00',
+        syllabus_topics: form.syllabus_topics.trim(),
         checklist,
       });
       setForm({
@@ -67,6 +72,7 @@ export default function ExamsPage() {
         syllabus_topics: '',
         checklist_text: '',
       });
+      setMessage('Examination saved successfully.');
       await loadData();
     } catch (err) {
       setError(err.response?.data?.detail || 'Could not add examination.');

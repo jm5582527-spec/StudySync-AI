@@ -25,6 +25,7 @@ from app.auth import (
     hash_reset_token,
     get_current_user,
 )
+from app.services.email_service import is_smtp_configured, send_password_reset_email
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 limiter = Limiter(key_func=get_remote_address)
@@ -130,22 +131,36 @@ def get_me(current_user: User = Depends(get_current_user)):
 @limiter.limit("5/minute")
 def forgot_password(request: Request, payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
     """
-    Initiate a secure password recovery flow.
+    Initiate a secure password recovery flow via SMTP email.
     Never exposes reset tokens or whether an email exists in the response.
     """
+    if not is_smtp_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Email delivery is not configured on the server. Set SMTP_HOST, SMTP_USER, and SMTP_PASSWORD.",
+        )
+
     user = db.query(User).filter(User.email == payload.email.lower().strip()).first()
     if user and user.is_active:
-        _raw_token, hashed_token = generate_reset_token()
+        raw_token, hashed_token = generate_reset_token()
         user.reset_token_hash = hashed_token
         user.reset_token_expires = datetime.now(timezone.utc) + timedelta(minutes=30)
         db.commit()
-        # In production, send _raw_token via configured SMTP/email provider.
-        # Never return _raw_token in the API response.
+        try:
+            send_password_reset_email(user.email, user.full_name, raw_token)
+        except Exception:
+            user.reset_token_hash = None
+            user.reset_token_expires = None
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Failed to send password reset email. Verify SMTP credentials.",
+            )
 
     return {
         "message": (
-            "If an account with that email exists, password recovery instructions "
-            "have been initiated. Check your registered email or contact your administrator."
+            "If an account with that email exists, a password reset link has been sent "
+            "to your registered email address."
         )
     }
 

@@ -51,9 +51,10 @@ export function AuthProvider({ children }) {
 
   const register = async (formData) => {
     const res = await api.post('/auth/register', formData);
-    localStorage.setItem('studysync_token', res.data.access_token);
-    localStorage.setItem('studysync_user', JSON.stringify(res.data.user));
-    setUser(res.data.user);
+    // Do NOT auto-login after registration; require manual sign-in
+    localStorage.removeItem('studysync_token');
+    localStorage.removeItem('studysync_user');
+    setUser(null);
     return res.data.user;
   };
 

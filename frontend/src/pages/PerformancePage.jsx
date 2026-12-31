@@ -52,11 +52,27 @@ export default function PerformancePage() {
   const handleAddResult = async (e) => {
     e.preventDefault();
     setError('');
+    const obtained = Number(form.marks_obtained);
+    const maxMarks = Number(form.max_marks);
+    if (Number.isNaN(obtained) || Number.isNaN(maxMarks) || maxMarks <= 0) {
+      setError('Maximum marks must be greater than 0.');
+      return;
+    }
+    if (obtained < 0 || obtained > maxMarks) {
+      setError('Marks obtained must be between 0 and maximum marks.');
+      return;
+    }
+    const matchedSub = subjects.find(
+      (s) => s.name.trim().toLowerCase() === form.subject_name.trim().toLowerCase()
+    );
     try {
       await api.post('/performance/results', {
         ...form,
-        marks_obtained: Number(form.marks_obtained),
-        max_marks: Number(form.max_marks),
+        subject_id: matchedSub ? matchedSub.id : null,
+        subject_name: form.subject_name.trim(),
+        exam_name: form.exam_name.trim(),
+        marks_obtained: obtained,
+        max_marks: maxMarks,
       });
       setForm({
         ...form,
