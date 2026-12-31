@@ -37,15 +37,23 @@ export default function RegisterPage() {
     }
     setLoading(true);
     try {
-      await register(form);
+      const user = await register(form);
+      if (!user || !localStorage.getItem('studysync_token')) {
+        setError('Unable to reach the backend API. Please try again.');
+        return;
+      }
       navigate('/dashboard');
     } catch (err) {
       const detail = err.response?.data?.detail;
-      setError(
-        typeof detail === 'string'
-          ? detail
-          : 'Registration failed. Please check your details.'
-      );
+      if (Array.isArray(detail)) {
+        setError(detail.map((d) => d.msg || 'Validation error').join(' '));
+      } else if (typeof detail === 'string') {
+        setError(detail);
+      } else if (!err.response) {
+        setError('Cannot connect to the StudySync AI backend server.');
+      } else {
+        setError('Registration failed. Please check your details.');
+      }
     } finally {
       setLoading(false);
     }
