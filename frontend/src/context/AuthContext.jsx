@@ -33,6 +33,14 @@ export function AuthProvider({ children }) {
     fetchMe();
   }, [fetchMe]);
 
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      setUser(null);
+    };
+    window.addEventListener('studysync:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('studysync:unauthorized', handleUnauthorized);
+  }, []);
+
   const login = async (email, password) => {
     const res = await api.post('/auth/login', { email, password });
     localStorage.setItem('studysync_token', res.data.access_token);

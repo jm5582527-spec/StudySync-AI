@@ -21,11 +21,16 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      const currentPath = window.location.pathname;
-      if (!['/login', '/register', '/forgot-password', '/'].includes(currentPath)) {
+      const url = error.config?.url || '';
+      const isAuthEndpoint =
+        url.includes('/auth/login') ||
+        url.includes('/auth/admin-login') ||
+        url.includes('/auth/register');
+
+      if (!isAuthEndpoint) {
         localStorage.removeItem('studysync_token');
         localStorage.removeItem('studysync_user');
-        window.location.href = '/login';
+        window.dispatchEvent(new Event('studysync:unauthorized'));
       }
     }
     return Promise.reject(error);
