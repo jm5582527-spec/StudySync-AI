@@ -313,17 +313,24 @@ def test_academic_flow_planner_prediction_and_ai():
 def test_universal_forgot_password_multi_user(monkeypatch):
     """
     Verify any registered user can request a reset link sent to their own email
-    using only the server's configured SMTP sender, with unique single-use expiring tokens.
+    via the HTTPS Email API (Resend/Brevo), with unique single-use expiring tokens.
     """
     _register_and_login("alice.reset@test.edu", "Alice Reset")
     _register_and_login("bob.reset@test.edu", "Bob Reset")
 
-    sent_messages = []
+    sent_requests = []
 
-    class DummySMTP:
-        def __init__(self, host, port, timeout=15):
-            self.host = host
-            self.port = port
+    class DummyResponse:
+        def __init__(self, status_code=200):
+            self.status_code = status_code
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise Exception(f"HTTP {self.status_code}")
+
+    class DummyClient:
+        def __init__(self, timeout=15.0):
+            self.timeout = timeout
 
         def __enter__(self):
             return self
@@ -331,49 +338,43 @@ def test_universal_forgot_password_multi_user(monkeypatch):
         def __exit__(self, exc_type, exc, tb):
             return False
 
-        def ehlo(self):
-            pass
-
-        def starttls(self):
-            pass
-
-        def login(self, user, password):
-            assert user == "sender@studysync.ai"
-            assert password == "serverapppassword"
-
-        def send_message(self, msg, from_addr=None, to_addrs=None):
-            sent_messages.append(msg)
+        def post(self, url, headers=None, json=None):
+            sent_requests.append({"url": url, "headers": headers, "json": json})
+            return DummyResponse(200)
 
     import re
-    import smtplib
+    import httpx
     from app.core.config import get_settings
 
-    monkeypatch.setenv("SMTP_HOST", "smtp.gmail.com")
-    monkeypatch.setenv("SMTP_PORT", "587")
-    monkeypatch.setenv("SMTP_USER", "sender@studysync.ai")
-    # Simulate a Gmail App Password copied with spaces
-    monkeypatch.setenv("SMTP_PASSWORD", "serv erap ppas sword")
-    monkeypatch.setenv("SMTP_FROM_EMAIL", "sender@studysync.ai")
+    monkeypatch.setenv("RESEND_API_KEY", "re_test_key_123")
+    monkeypatch.setenv("EMAIL_FROM", "noreply@studysync.edu")
     monkeypatch.setenv("FRONTEND_URL", "https://studysync-ai-edu.vercel.app")
     get_settings.cache_clear()
-    monkeypatch.setattr(smtplib, "SMTP", DummySMTP)
+    monkeypatch.setattr(httpx, "Client", DummyClient)
 
     try:
-        # Both users request password resets
+        # Both users request password resets via Resend HTTPS API
         r_alice = client.post("/api/v1/auth/forgot-password", json={"email": "Alice.Reset@test.edu"})
         r_bob = client.post("/api/v1/auth/forgot-password", json={"email": "bob.reset@test.edu"})
         assert r_alice.status_code == 200
         assert r_bob.status_code == 200
-        assert len(sent_messages) == 2
+        assert len(sent_requests) == 2
 
-        alice_msg, bob_msg = sent_messages[0], sent_messages[1]
-        assert alice_msg["To"] == "alice.reset@test.edu"
-        assert bob_msg["To"] == "bob.reset@test.edu"
-        assert "sender@studysync.ai" in alice_msg["From"]
-        assert "sender@studysync.ai" in bob_msg["From"]
+        alice_req, bob_req = sent_requests[0], sent_requests[1]
+        assert alice_req["url"] == "https://api.resend.com/emails"
+        assert alice_req["headers"]["Authorization"] == "Bearer re_test_key_123"
+        assert alice_req["json"]["to"] == ["alice.reset@test.edu"]
+        assert bob_req["json"]["to"] == ["bob.reset@test.edu"]
+        assert "noreply@studysync.edu" in alice_req["json"]["from"]
 
-        alice_match = re.search(r"https://studysync-ai-edu\.vercel\.app/reset-password\?token=([^\s<]+)", alice_msg.get_body(preferencelist=("plain",)).get_content())
-        bob_match = re.search(r"https://studysync-ai-edu\.vercel\.app/reset-password\?token=([^\s<]+)", bob_msg.get_body(preferencelist=("plain",)).get_content())
+        alice_match = re.search(
+            r"https://studysync-ai-edu\.vercel\.app/reset-password\?token=([^\s<]+)",
+            alice_req["json"]["text"],
+        )
+        bob_match = re.search(
+            r"https://studysync-ai-edu\.vercel\.app/reset-password\?token=([^\s<]+)",
+            bob_req["json"]["text"],
+        )
         assert alice_match and bob_match
         alice_token = alice_match.group(1)
         bob_token = bob_match.group(1)

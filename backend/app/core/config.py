@@ -20,13 +20,10 @@ class Settings(BaseSettings):
     ADMIN_EMAIL: str = ""
     ADMIN_PASSWORD: str = ""
 
-    # SMTP Email Configuration for Password Recovery
-    SMTP_HOST: str = ""
-    SMTP_PORT: int = 587
-    SMTP_USER: str = ""
-    SMTP_PASSWORD: str = ""
-    SMTP_FROM_EMAIL: str = ""
-    SMTP_USE_TLS: bool = True
+    # HTTPS Email API Configuration for Password Recovery (Vercel-compatible)
+    RESEND_API_KEY: str = ""
+    BREVO_API_KEY: str = ""
+    EMAIL_FROM: str = ""
     FRONTEND_URL: str = "http://localhost:5173"
 
     model_config = SettingsConfigDict(

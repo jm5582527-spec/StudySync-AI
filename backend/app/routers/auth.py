@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta, timezone
-import smtplib
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -27,7 +27,7 @@ from app.auth import (
     hash_reset_token,
     get_current_user,
 )
-from app.services.email_service import is_smtp_configured, send_password_reset_email
+from app.services.email_service import is_email_configured, send_password_reset_email
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 limiter = Limiter(key_func=get_remote_address)
@@ -134,13 +134,16 @@ def get_me(current_user: User = Depends(get_current_user)):
 @limiter.limit("20/minute")
 def forgot_password(request: Request, payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
     """
-    Initiate a secure password recovery flow via SMTP email.
+    Initiate a secure password recovery flow via HTTPS Email API (Resend or Brevo).
     Never exposes reset tokens or whether an email exists in the response.
     """
-    if not is_smtp_configured():
+    if not is_email_configured():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Email delivery is not configured on the server. Set SMTP_HOST, SMTP_USER, and SMTP_PASSWORD.",
+            detail=(
+                "Email delivery is not configured on the server. "
+                "Set RESEND_API_KEY (or BREVO_API_KEY) and EMAIL_FROM."
+            ),
         )
 
     clean_email = payload.email.lower().strip()
@@ -152,15 +155,15 @@ def forgot_password(request: Request, payload: ForgotPasswordRequest, db: Sessio
         db.commit()
         try:
             send_password_reset_email(user.email, user.full_name, raw_token)
-        except smtplib.SMTPAuthenticationError:
+        except httpx.HTTPStatusError as exc:
             user.reset_token_hash = None
             user.reset_token_expires = None
             db.commit()
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail=(
-                    "SMTP authentication failed. Verify SMTP_USER is your full Gmail address "
-                    "and SMTP_PASSWORD is a valid 16-character Google App Password."
+                    f"Email provider rejected the request (HTTP {exc.response.status_code}). "
+                    "Verify your API key and that EMAIL_FROM is a verified sender."
                 ),
             )
         except Exception:
@@ -169,7 +172,7 @@ def forgot_password(request: Request, payload: ForgotPasswordRequest, db: Sessio
             db.commit()
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="Failed to send password reset email. Verify SMTP_HOST, SMTP_PORT, and TLS settings.",
+                detail="Failed to reach email delivery service. Please try again shortly.",
             )
 
     return {

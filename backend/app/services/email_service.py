@@ -1,57 +1,48 @@
 import html
 import logging
-import smtplib
-from email.message import EmailMessage
 from email.utils import formataddr, parseaddr
+import httpx
 from app.core.config import get_settings
 
 logger = logging.getLogger(__name__)
 
 
-def is_smtp_configured() -> bool:
+def get_email_provider() -> str:
     settings = get_settings()
-    return bool(
-        settings.SMTP_HOST.strip()
-        and settings.SMTP_USER.strip()
-        and settings.SMTP_PASSWORD.strip()
-    )
+    if settings.RESEND_API_KEY.strip():
+        return "resend"
+    if settings.BREVO_API_KEY.strip():
+        return "brevo"
+    return "none"
 
 
-def _normalize_smtp_password(host: str, raw_password: str) -> str:
-    pw = raw_password.strip()
-    # Google displays 16-char Gmail App Passwords in 4-char space-separated groups
-    if "gmail.com" in host.lower() or "googlemail.com" in host.lower():
-        pw = pw.replace(" ", "")
-    return pw
+def is_email_configured() -> bool:
+    settings = get_settings()
+    has_provider = bool(settings.RESEND_API_KEY.strip() or settings.BREVO_API_KEY.strip())
+    return has_provider and bool(settings.EMAIL_FROM.strip())
 
 
 def send_password_reset_email(to_email: str, full_name: str, raw_token: str) -> None:
-    """Send a secure password-reset link via configured SMTP server to any registered recipient."""
+    """Send a password-reset link over HTTPS using Resend or Brevo API."""
     settings = get_settings()
-    if not is_smtp_configured():
-        raise RuntimeError("SMTP email provider is not configured.")
+    if not is_email_configured():
+        raise RuntimeError(
+            "HTTPS email API is not configured. Set RESEND_API_KEY (or BREVO_API_KEY) and EMAIL_FROM."
+        )
 
-    host = settings.SMTP_HOST.strip()
-    port = int(settings.SMTP_PORT)
-    smtp_user = settings.SMTP_USER.strip()
-    smtp_password = _normalize_smtp_password(host, settings.SMTP_PASSWORD)
-
-    raw_from = settings.SMTP_FROM_EMAIL.strip() or smtp_user
-    _, from_addr = parseaddr(raw_from)
-    from_addr = from_addr or smtp_user
+    provider = get_email_provider()
+    _, from_addr = parseaddr(settings.EMAIL_FROM.strip())
+    from_addr = from_addr or settings.EMAIL_FROM.strip()
 
     recipient = to_email.strip()
-    safe_name = html.escape(full_name.strip() or "Student")
+    recipient_name = full_name.strip() or "Student"
+    safe_name = html.escape(recipient_name)
     frontend_base = settings.FRONTEND_URL.strip().rstrip("/")
     reset_link = f"{frontend_base}/reset-password?token={raw_token}"
 
-    msg = EmailMessage()
-    msg["Subject"] = "StudySync AI — Password Reset Request"
-    msg["From"] = formataddr(("StudySync AI", from_addr))
-    msg["To"] = recipient
-
+    subject = "StudySync AI — Password Reset Request"
     text_body = (
-        f"Hello {full_name.strip() or 'Student'},\n\n"
+        f"Hello {recipient_name},\n\n"
         "We received a request to reset your StudySync AI password.\n"
         f"Reset your password using this link (valid for 30 minutes):\n{reset_link}\n\n"
         "If you did not request this, you can safely ignore this email.\n"
@@ -76,29 +67,51 @@ def send_password_reset_email(to_email: str, full_name: str, raw_token: str) -> 
       </div>
     </div>
     """
-    msg.set_content(text_body)
-    msg.add_alternative(html_body, subtype="html")
 
     try:
-        if port == 465:
-            with smtplib.SMTP_SSL(host, port, timeout=15) as server:
-                server.ehlo()
-                server.login(smtp_user, smtp_password)
-                server.send_message(msg, from_addr=from_addr, to_addrs=[recipient])
-        else:
-            with smtplib.SMTP(host, port, timeout=15) as server:
-                server.ehlo()
-                if settings.SMTP_USE_TLS or port == 587:
-                    server.starttls()
-                    server.ehlo()
-                server.login(smtp_user, smtp_password)
-                server.send_message(msg, from_addr=from_addr, to_addrs=[recipient])
-    except smtplib.SMTPAuthenticationError as exc:
-        logger.error("SMTP authentication failed on %s:%s (code=%s)", host, port, exc.smtp_code)
-        raise
-    except smtplib.SMTPException as exc:
-        logger.error("SMTP error on %s:%s (%s)", host, port, type(exc).__name__)
-        raise
-    except Exception as exc:
-        logger.error("SMTP connection failure on %s:%s (%s)", host, port, type(exc).__name__)
+        with httpx.Client(timeout=15.0) as client:
+            if provider == "resend":
+                resp = client.post(
+                    "https://api.resend.com/emails",
+                    headers={
+                        "Authorization": f"Bearer {settings.RESEND_API_KEY.strip()}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "from": formataddr(("StudySync AI", from_addr)),
+                        "to": [recipient],
+                        "subject": subject,
+                        "html": html_body,
+                        "text": text_body,
+                    },
+                )
+            else:
+                resp = client.post(
+                    "https://api.brevo.com/v3/smtp/email",
+                    headers={
+                        "api-key": settings.BREVO_API_KEY.strip(),
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "sender": {"name": "StudySync AI", "email": from_addr},
+                        "to": [{"email": recipient, "name": recipient_name}],
+                        "subject": subject,
+                        "htmlContent": html_body,
+                        "textContent": text_body,
+                    },
+                )
+
+        if resp.status_code >= 400:
+            logger.error(
+                "HTTPS email API (%s) rejected request with status=%s",
+                provider,
+                resp.status_code,
+            )
+            resp.raise_for_status()
+    except httpx.HTTPError as exc:
+        logger.error(
+            "HTTPS email API (%s) delivery error (%s)",
+            provider,
+            type(exc).__name__,
+        )
         raise
