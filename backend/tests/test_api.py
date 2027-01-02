@@ -265,10 +265,6 @@ def test_academic_flow_planner_prediction_and_ai():
     assert mark_read.status_code == 200
     assert mark_read.json()["is_read"] is True
 
-    # Forgot password returns 503 when SMTP is not configured (never fakes email delivery)
-    fp = client.post("/api/v1/auth/forgot-password", json={"email": "student3@test.edu"})
-    assert fp.status_code == 503
-
     # Prediction refuses with < 3 records
     pred_low = client.get("/api/v1/prediction/", headers=headers)
     assert pred_low.status_code == 200
@@ -310,102 +306,43 @@ def test_academic_flow_planner_prediction_and_ai():
     assert len(chat.json()["content"]) > 10
 
 
-def test_universal_forgot_password_multi_user(monkeypatch):
-    """
-    Verify any registered user can request a reset link sent to their own email
-    via the HTTPS Email API (Resend/Brevo), with unique single-use expiring tokens.
-    """
-    _register_and_login("alice.reset@test.edu", "Alice Reset")
-    _register_and_login("bob.reset@test.edu", "Bob Reset")
+def test_signup_and_login_flow():
+    """Verify student signup, manual login (case-insensitive email), /me, and wrong password rejection."""
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Signup Flow Student",
+            "email": "signup.flow@test.edu",
+            "password": "Password123!",
+            "confirm_password": "Password123!",
+            "college_name": "Test College",
+            "department": "CS",
+            "course": "B.Tech",
+            "year_of_study": "2nd Year",
+        },
+    )
+    assert reg.status_code == 201
 
-    sent_requests = []
+    # Wrong password rejected
+    bad_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "signup.flow@test.edu", "password": "WrongPassword!"},
+    )
+    assert bad_login.status_code == 401
 
-    class DummyResponse:
-        def __init__(self, status_code=200):
-            self.status_code = status_code
+    # Case-insensitive email login succeeds
+    good_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "Signup.Flow@test.edu", "password": "Password123!"},
+    )
+    assert good_login.status_code == 200
+    token = good_login.json()["access_token"]
 
-        def raise_for_status(self):
-            if self.status_code >= 400:
-                raise Exception(f"HTTP {self.status_code}")
+    me_res = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me_res.status_code == 200
+    assert me_res.json()["email"] == "signup.flow@test.edu"
 
-    class DummyClient:
-        def __init__(self, timeout=15.0):
-            self.timeout = timeout
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, exc_type, exc, tb):
-            return False
-
-        def post(self, url, headers=None, json=None):
-            sent_requests.append({"url": url, "headers": headers, "json": json})
-            return DummyResponse(200)
-
-    import re
-    import httpx
-    from app.core.config import get_settings
-
-    monkeypatch.setenv("RESEND_API_KEY", "re_test_key_123")
-    monkeypatch.setenv("EMAIL_FROM", "noreply@studysync.edu")
-    monkeypatch.setenv("FRONTEND_URL", "https://studysync-ai-edu.vercel.app")
-    get_settings.cache_clear()
-    monkeypatch.setattr(httpx, "Client", DummyClient)
-
-    try:
-        # Both users request password resets via Resend HTTPS API
-        r_alice = client.post("/api/v1/auth/forgot-password", json={"email": "Alice.Reset@test.edu"})
-        r_bob = client.post("/api/v1/auth/forgot-password", json={"email": "bob.reset@test.edu"})
-        assert r_alice.status_code == 200
-        assert r_bob.status_code == 200
-        assert len(sent_requests) == 2
-
-        alice_req, bob_req = sent_requests[0], sent_requests[1]
-        assert alice_req["url"] == "https://api.resend.com/emails"
-        assert alice_req["headers"]["Authorization"] == "Bearer re_test_key_123"
-        assert alice_req["json"]["to"] == ["alice.reset@test.edu"]
-        assert bob_req["json"]["to"] == ["bob.reset@test.edu"]
-        assert "noreply@studysync.edu" in alice_req["json"]["from"]
-
-        alice_match = re.search(
-            r"https://studysync-ai-edu\.vercel\.app/reset-password\?token=([^\s<]+)",
-            alice_req["json"]["text"],
-        )
-        bob_match = re.search(
-            r"https://studysync-ai-edu\.vercel\.app/reset-password\?token=([^\s<]+)",
-            bob_req["json"]["text"],
-        )
-        assert alice_match and bob_match
-        alice_token = alice_match.group(1)
-        bob_token = bob_match.group(1)
-        assert alice_token != bob_token
-
-        # Reset Alice's password using Alice's token
-        reset_res = client.post(
-            "/api/v1/auth/reset-password",
-            json={
-                "token": alice_token,
-                "new_password": "NewAlicePassword!9",
-                "confirm_password": "NewAlicePassword!9",
-            },
-        )
-        assert reset_res.status_code == 200
-
-        # Token cannot be reused
-        reuse_res = client.post(
-            "/api/v1/auth/reset-password",
-            json={
-                "token": alice_token,
-                "new_password": "AnotherPassword!9",
-                "confirm_password": "AnotherPassword!9",
-            },
-        )
-        assert reuse_res.status_code == 400
-
-        # Alice logs in with new password, old password fails, Bob's original password still works
-        assert client.post("/api/v1/auth/login", json={"email": "alice.reset@test.edu", "password": "Password123!"}).status_code == 401
-        assert client.post("/api/v1/auth/login", json={"email": "alice.reset@test.edu", "password": "NewAlicePassword!9"}).status_code == 200
-        assert client.post("/api/v1/auth/login", json={"email": "bob.reset@test.edu", "password": "Password123!"}).status_code == 200
-    finally:
-        get_settings.cache_clear()
+    # Removed forgot-password endpoints return 404
+    assert client.post("/api/v1/auth/forgot-password", json={"email": "signup.flow@test.edu"}).status_code == 404
+    assert client.post("/api/v1/auth/reset-password", json={"token": "x" * 12, "new_password": "Password123!", "confirm_password": "Password123!"}).status_code == 404
 

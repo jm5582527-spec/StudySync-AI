@@ -1,7 +1,5 @@
 from datetime import datetime, timedelta, timezone
 from typing import Optional
-import hashlib
-import secrets
 import bcrypt
 from jose import JWTError, jwt
 from fastapi import Depends, HTTPException, status
@@ -35,17 +33,6 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     )
     to_encode.update({"exp": expire})
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
-
-
-def generate_reset_token() -> tuple[str, str]:
-    """Return (raw_token, sha256_hashed_token). Never store or return raw_token in DB/API."""
-    raw = secrets.token_urlsafe(32)
-    hashed = hashlib.sha256(raw.encode("utf-8")).hexdigest()
-    return raw, hashed
-
-
-def hash_reset_token(raw_token: str) -> str:
-    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
 
 
 def get_current_user(

@@ -8,7 +8,6 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const registeredBanner = location.state?.registered;
-  const resetBanner = location.state?.passwordReset;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -53,13 +52,6 @@ export default function LoginPage() {
           </div>
         )}
 
-        {resetBanner && (
-          <div className="mt-4 p-3 rounded-xl bg-[#EFF6FF] border border-[#DBEAFE] text-[#1746A2] text-xs font-semibold flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            Password updated! Sign in with your new password.
-          </div>
-        )}
-
         {error && (
           <div className="mt-4 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
             {error}
@@ -82,12 +74,9 @@ export default function LoginPage() {
           </div>
 
           <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="block text-xs font-semibold text-[#252B36]">Password</label>
-              <Link to="/forgot-password" className="text-xs font-medium text-[#1746A2] hover:underline">
-                Forgot password?
-              </Link>
-            </div>
+            <label className="block text-xs font-semibold text-[#252B36] mb-1.5">
+              Password
+            </label>
             <div className="relative">
               <input
                 type={showPassword ? 'text' : 'password'}

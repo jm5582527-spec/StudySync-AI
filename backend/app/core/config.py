@@ -20,11 +20,6 @@ class Settings(BaseSettings):
     ADMIN_EMAIL: str = ""
     ADMIN_PASSWORD: str = ""
 
-    # Resend HTTPS Email API Configuration for Password Recovery
-    RESEND_API_KEY: str = ""
-    EMAIL_FROM: str = ""
-    FRONTEND_URL: str = "http://localhost:5173"
-
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

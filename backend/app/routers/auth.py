@@ -1,5 +1,3 @@
-from datetime import datetime, timedelta, timezone
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -8,27 +6,21 @@ from slowapi.util import get_remote_address
 
 from app.core.config import get_settings
 from app.database import get_db
-
-settings = get_settings()
 from app.models.models import User, Notification
 from app.schemas.schemas import (
     UserRegister,
     UserLogin,
     UserResponse,
     TokenResponse,
-    ForgotPasswordRequest,
-    ResetPasswordRequest,
 )
 from app.auth import (
     hash_password,
     verify_password,
     create_access_token,
-    generate_reset_token,
-    hash_reset_token,
     get_current_user,
 )
-from app.services.email_service import is_email_configured, send_password_reset_email
 
+settings = get_settings()
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 limiter = Limiter(key_func=get_remote_address)
 
@@ -128,98 +120,3 @@ def admin_login(request: Request, payload: UserLogin, db: Session = Depends(get_
 @router.get("/me", response_model=UserResponse)
 def get_me(current_user: User = Depends(get_current_user)):
     return current_user
-
-
-@router.post("/forgot-password")
-@limiter.limit("20/minute")
-def forgot_password(request: Request, payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
-    """
-    Initiate a secure password recovery flow via Resend HTTPS Email API.
-    Never exposes reset tokens or whether an email exists in the response.
-    """
-    if not is_email_configured():
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=(
-                "Email delivery is not configured on the server. "
-                "Set RESEND_API_KEY and EMAIL_FROM."
-            ),
-        )
-
-    clean_email = payload.email.lower().strip()
-    user = db.query(User).filter(func.lower(User.email) == clean_email).first()
-    if user and user.is_active:
-        raw_token, hashed_token = generate_reset_token()
-        user.reset_token_hash = hashed_token
-        user.reset_token_expires = datetime.now(timezone.utc) + timedelta(minutes=30)
-        db.commit()
-        try:
-            send_password_reset_email(user.email, user.full_name, raw_token)
-        except httpx.HTTPStatusError as exc:
-            user.reset_token_hash = None
-            user.reset_token_expires = None
-            db.commit()
-            provider_msg = ""
-            try:
-                data = exc.response.json()
-                if isinstance(data, dict) and isinstance(data.get("message"), str):
-                    provider_msg = f" ({data['message']})"
-            except Exception:
-                pass
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=(
-                    f"Email provider rejected the request (HTTP {exc.response.status_code}){provider_msg}. "
-                    "Verify RESEND_API_KEY and that EMAIL_FROM uses a domain verified in Resend."
-                ),
-            )
-        except Exception:
-            user.reset_token_hash = None
-            user.reset_token_expires = None
-            db.commit()
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="Failed to reach email delivery service. Please try again shortly.",
-            )
-
-    return {
-        "message": (
-            "If an account with that email exists, a password reset link has been sent "
-            "to your registered email address."
-        )
-    }
-
-
-@router.post("/reset-password")
-@limiter.limit("20/minute")
-def reset_password(request: Request, payload: ResetPasswordRequest, db: Session = Depends(get_db)):
-    hashed = hash_reset_token(payload.token.strip())
-    now = datetime.now(timezone.utc)
-    user = (
-        db.query(User)
-        .filter(
-            User.reset_token_hash == hashed,
-            User.reset_token_expires.isnot(None),
-        )
-        .first()
-    )
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired password reset token.",
-        )
-
-    expires = user.reset_token_expires
-    if expires.tzinfo is None:
-        expires = expires.replace(tzinfo=timezone.utc)
-    if expires < now:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired password reset token.",
-        )
-
-    user.hashed_password = hash_password(payload.new_password)
-    user.reset_token_hash = None
-    user.reset_token_expires = None
-    db.commit()
-    return {"message": "Password has been reset successfully."}
