@@ -330,7 +330,7 @@ def test_universal_forgot_password_multi_user(monkeypatch):
             assert user == "sender@studysync.ai"
             assert password == "server-app-password"
 
-        def send_message(self, msg):
+        def send_message(self, msg, from_addr=None, to_addrs=None):
             sent_messages.append(msg)
 
     import re

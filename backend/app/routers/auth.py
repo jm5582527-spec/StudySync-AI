@@ -130,7 +130,7 @@ def get_me(current_user: User = Depends(get_current_user)):
 
 
 @router.post("/forgot-password")
-@limiter.limit("5/minute")
+@limiter.limit("20/minute")
 def forgot_password(request: Request, payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
     """
     Initiate a secure password recovery flow via SMTP email.

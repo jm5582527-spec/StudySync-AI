@@ -17,7 +17,11 @@ export default function ForgotPasswordPage() {
       const res = await api.post('/auth/forgot-password', { email });
       setSubmittedMsg(res.data.message);
     } catch (err) {
-      setError(err.response?.data?.detail || 'Unable to process request right now.');
+      setError(
+        err.response?.data?.detail ||
+          err.response?.data?.error ||
+          'Unable to process request right now.'
+      );
     } finally {
       setLoading(false);
     }
