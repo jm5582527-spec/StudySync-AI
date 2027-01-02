@@ -134,7 +134,7 @@ def get_me(current_user: User = Depends(get_current_user)):
 @limiter.limit("20/minute")
 def forgot_password(request: Request, payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
     """
-    Initiate a secure password recovery flow via HTTPS Email API (Resend or Brevo).
+    Initiate a secure password recovery flow via Resend HTTPS Email API.
     Never exposes reset tokens or whether an email exists in the response.
     """
     if not is_email_configured():
@@ -142,7 +142,7 @@ def forgot_password(request: Request, payload: ForgotPasswordRequest, db: Sessio
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=(
                 "Email delivery is not configured on the server. "
-                "Set RESEND_API_KEY (or BREVO_API_KEY) and EMAIL_FROM."
+                "Set RESEND_API_KEY and EMAIL_FROM."
             ),
         )
 

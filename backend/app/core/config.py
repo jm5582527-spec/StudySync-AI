@@ -20,9 +20,8 @@ class Settings(BaseSettings):
     ADMIN_EMAIL: str = ""
     ADMIN_PASSWORD: str = ""
 
-    # HTTPS Email API Configuration for Password Recovery (Vercel-compatible)
+    # Resend HTTPS Email API Configuration for Password Recovery
     RESEND_API_KEY: str = ""
-    BREVO_API_KEY: str = ""
     EMAIL_FROM: str = ""
     FRONTEND_URL: str = "http://localhost:5173"
 

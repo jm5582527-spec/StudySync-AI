@@ -9,28 +9,22 @@ logger = logging.getLogger(__name__)
 
 def get_email_provider() -> str:
     settings = get_settings()
-    if settings.RESEND_API_KEY.strip():
-        return "resend"
-    if settings.BREVO_API_KEY.strip():
-        return "brevo"
-    return "none"
+    return "resend" if settings.RESEND_API_KEY.strip() else "none"
 
 
 def is_email_configured() -> bool:
     settings = get_settings()
-    has_provider = bool(settings.RESEND_API_KEY.strip() or settings.BREVO_API_KEY.strip())
-    return has_provider and bool(settings.EMAIL_FROM.strip())
+    return bool(settings.RESEND_API_KEY.strip() and settings.EMAIL_FROM.strip())
 
 
 def send_password_reset_email(to_email: str, full_name: str, raw_token: str) -> None:
-    """Send a password-reset link over HTTPS using Resend or Brevo API."""
+    """Send a password-reset link over HTTPS using the Resend API."""
     settings = get_settings()
     if not is_email_configured():
         raise RuntimeError(
-            "HTTPS email API is not configured. Set RESEND_API_KEY (or BREVO_API_KEY) and EMAIL_FROM."
+            "Resend email API is not configured. Set RESEND_API_KEY and EMAIL_FROM."
         )
 
-    provider = get_email_provider()
     _, from_addr = parseaddr(settings.EMAIL_FROM.strip())
     from_addr = from_addr or settings.EMAIL_FROM.strip()
 
@@ -70,48 +64,30 @@ def send_password_reset_email(to_email: str, full_name: str, raw_token: str) -> 
 
     try:
         with httpx.Client(timeout=15.0) as client:
-            if provider == "resend":
-                resp = client.post(
-                    "https://api.resend.com/emails",
-                    headers={
-                        "Authorization": f"Bearer {settings.RESEND_API_KEY.strip()}",
-                        "Content-Type": "application/json",
-                    },
-                    json={
-                        "from": formataddr(("StudySync AI", from_addr)),
-                        "to": [recipient],
-                        "subject": subject,
-                        "html": html_body,
-                        "text": text_body,
-                    },
-                )
-            else:
-                resp = client.post(
-                    "https://api.brevo.com/v3/smtp/email",
-                    headers={
-                        "api-key": settings.BREVO_API_KEY.strip(),
-                        "Content-Type": "application/json",
-                    },
-                    json={
-                        "sender": {"name": "StudySync AI", "email": from_addr},
-                        "to": [{"email": recipient, "name": recipient_name}],
-                        "subject": subject,
-                        "htmlContent": html_body,
-                        "textContent": text_body,
-                    },
-                )
+            resp = client.post(
+                "https://api.resend.com/emails",
+                headers={
+                    "Authorization": f"Bearer {settings.RESEND_API_KEY.strip()}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "from": formataddr(("StudySync AI", from_addr)),
+                    "to": [recipient],
+                    "subject": subject,
+                    "html": html_body,
+                    "text": text_body,
+                },
+            )
 
         if resp.status_code >= 400:
             logger.error(
-                "HTTPS email API (%s) rejected request with status=%s",
-                provider,
+                "Resend API rejected request with status=%s",
                 resp.status_code,
             )
             resp.raise_for_status()
     except httpx.HTTPError as exc:
         logger.error(
-            "HTTPS email API (%s) delivery error (%s)",
-            provider,
+            "Resend API delivery error (%s)",
             type(exc).__name__,
         )
         raise
