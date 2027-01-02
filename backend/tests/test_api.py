@@ -331,12 +331,15 @@ def test_universal_forgot_password_multi_user(monkeypatch):
         def __exit__(self, exc_type, exc, tb):
             return False
 
+        def ehlo(self):
+            pass
+
         def starttls(self):
             pass
 
         def login(self, user, password):
             assert user == "sender@studysync.ai"
-            assert password == "server-app-password"
+            assert password == "serverapppassword"
 
         def send_message(self, msg, from_addr=None, to_addrs=None):
             sent_messages.append(msg)
@@ -348,7 +351,8 @@ def test_universal_forgot_password_multi_user(monkeypatch):
     monkeypatch.setenv("SMTP_HOST", "smtp.gmail.com")
     monkeypatch.setenv("SMTP_PORT", "587")
     monkeypatch.setenv("SMTP_USER", "sender@studysync.ai")
-    monkeypatch.setenv("SMTP_PASSWORD", "server-app-password")
+    # Simulate a Gmail App Password copied with spaces
+    monkeypatch.setenv("SMTP_PASSWORD", "serv erap ppas sword")
     monkeypatch.setenv("SMTP_FROM_EMAIL", "sender@studysync.ai")
     monkeypatch.setenv("FRONTEND_URL", "https://studysync-ai-edu.vercel.app")
     get_settings.cache_clear()

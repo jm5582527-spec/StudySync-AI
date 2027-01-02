@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import smtplib
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -151,13 +152,24 @@ def forgot_password(request: Request, payload: ForgotPasswordRequest, db: Sessio
         db.commit()
         try:
             send_password_reset_email(user.email, user.full_name, raw_token)
+        except smtplib.SMTPAuthenticationError:
+            user.reset_token_hash = None
+            user.reset_token_expires = None
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=(
+                    "SMTP authentication failed. Verify SMTP_USER is your full Gmail address "
+                    "and SMTP_PASSWORD is a valid 16-character Google App Password."
+                ),
+            )
         except Exception:
             user.reset_token_hash = None
             user.reset_token_expires = None
             db.commit()
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="Failed to send password reset email. Verify SMTP credentials.",
+                detail="Failed to send password reset email. Verify SMTP_HOST, SMTP_PORT, and TLS settings.",
             )
 
     return {

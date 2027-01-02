@@ -1,12 +1,28 @@
 import html
+import logging
 import smtplib
 from email.message import EmailMessage
+from email.utils import formataddr, parseaddr
 from app.core.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 
 def is_smtp_configured() -> bool:
     settings = get_settings()
-    return bool(settings.SMTP_HOST.strip() and settings.SMTP_USER.strip() and settings.SMTP_PASSWORD.strip())
+    return bool(
+        settings.SMTP_HOST.strip()
+        and settings.SMTP_USER.strip()
+        and settings.SMTP_PASSWORD.strip()
+    )
+
+
+def _normalize_smtp_password(host: str, raw_password: str) -> str:
+    pw = raw_password.strip()
+    # Google displays 16-char Gmail App Passwords in 4-char space-separated groups
+    if "gmail.com" in host.lower() or "googlemail.com" in host.lower():
+        pw = pw.replace(" ", "")
+    return pw
 
 
 def send_password_reset_email(to_email: str, full_name: str, raw_token: str) -> None:
@@ -15,15 +31,23 @@ def send_password_reset_email(to_email: str, full_name: str, raw_token: str) -> 
     if not is_smtp_configured():
         raise RuntimeError("SMTP email provider is not configured.")
 
+    host = settings.SMTP_HOST.strip()
+    port = int(settings.SMTP_PORT)
+    smtp_user = settings.SMTP_USER.strip()
+    smtp_password = _normalize_smtp_password(host, settings.SMTP_PASSWORD)
+
+    raw_from = settings.SMTP_FROM_EMAIL.strip() or smtp_user
+    _, from_addr = parseaddr(raw_from)
+    from_addr = from_addr or smtp_user
+
     recipient = to_email.strip()
     safe_name = html.escape(full_name.strip() or "Student")
     frontend_base = settings.FRONTEND_URL.strip().rstrip("/")
     reset_link = f"{frontend_base}/reset-password?token={raw_token}"
-    from_email = settings.SMTP_FROM_EMAIL.strip() or settings.SMTP_USER.strip()
 
     msg = EmailMessage()
     msg["Subject"] = "StudySync AI — Password Reset Request"
-    msg["From"] = f"StudySync AI <{from_email}>"
+    msg["From"] = formataddr(("StudySync AI", from_addr))
     msg["To"] = recipient
 
     text_body = (
@@ -55,14 +79,26 @@ def send_password_reset_email(to_email: str, full_name: str, raw_token: str) -> 
     msg.set_content(text_body)
     msg.add_alternative(html_body, subtype="html")
 
-    smtp_password = settings.SMTP_PASSWORD.strip()
-    if settings.SMTP_PORT == 465:
-        with smtplib.SMTP_SSL(settings.SMTP_HOST.strip(), settings.SMTP_PORT, timeout=15) as server:
-            server.login(settings.SMTP_USER.strip(), smtp_password)
-            server.send_message(msg, from_addr=from_email, to_addrs=[recipient])
-    else:
-        with smtplib.SMTP(settings.SMTP_HOST.strip(), settings.SMTP_PORT, timeout=15) as server:
-            if settings.SMTP_USE_TLS:
-                server.starttls()
-            server.login(settings.SMTP_USER.strip(), smtp_password)
-            server.send_message(msg, from_addr=from_email, to_addrs=[recipient])
+    try:
+        if port == 465:
+            with smtplib.SMTP_SSL(host, port, timeout=15) as server:
+                server.ehlo()
+                server.login(smtp_user, smtp_password)
+                server.send_message(msg, from_addr=from_addr, to_addrs=[recipient])
+        else:
+            with smtplib.SMTP(host, port, timeout=15) as server:
+                server.ehlo()
+                if settings.SMTP_USE_TLS or port == 587:
+                    server.starttls()
+                    server.ehlo()
+                server.login(smtp_user, smtp_password)
+                server.send_message(msg, from_addr=from_addr, to_addrs=[recipient])
+    except smtplib.SMTPAuthenticationError as exc:
+        logger.error("SMTP authentication failed on %s:%s (code=%s)", host, port, exc.smtp_code)
+        raise
+    except smtplib.SMTPException as exc:
+        logger.error("SMTP error on %s:%s (%s)", host, port, type(exc).__name__)
+        raise
+    except Exception as exc:
+        logger.error("SMTP connection failure on %s:%s (%s)", host, port, type(exc).__name__)
+        raise
