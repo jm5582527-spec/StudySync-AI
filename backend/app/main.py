@@ -112,7 +112,19 @@ app.include_router(assistant.router, prefix=API_PREFIX)
 app.include_router(admin.router, prefix=API_PREFIX)
 
 
+@app.get("/")
+def root():
+    return {
+        "app": settings.APP_NAME,
+        "status": "running",
+        "health": "/health",
+        "docs": "/docs",
+        "api_prefix": API_PREFIX,
+    }
+
+
 @app.get("/health")
+@app.get(f"{API_PREFIX}/health")
 def health_check():
     return {
         "status": "healthy",

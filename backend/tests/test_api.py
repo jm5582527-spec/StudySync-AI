@@ -51,9 +51,17 @@ def _register_and_login(email: str, name: str = "Test Student") -> str:
 
 
 def test_health():
+    root_res = client.get("/")
+    assert root_res.status_code == 200
+    assert root_res.json()["status"] == "running"
+
     res = client.get("/health")
     assert res.status_code == 200
     assert res.json()["status"] == "healthy"
+
+    v1_res = client.get("/api/v1/health")
+    assert v1_res.status_code == 200
+    assert v1_res.json()["status"] == "healthy"
 
 
 def test_auth_and_role_isolation():
