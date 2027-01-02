@@ -184,9 +184,9 @@ def forgot_password(request: Request, payload: ForgotPasswordRequest, db: Sessio
 
 
 @router.post("/reset-password")
-@limiter.limit("5/minute")
+@limiter.limit("20/minute")
 def reset_password(request: Request, payload: ResetPasswordRequest, db: Session = Depends(get_db)):
-    hashed = hash_reset_token(payload.token)
+    hashed = hash_reset_token(payload.token.strip())
     now = datetime.now(timezone.utc)
     user = (
         db.query(User)
