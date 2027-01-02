@@ -5,8 +5,13 @@ const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
-    const saved = localStorage.getItem('studysync_user');
-    return saved ? JSON.parse(saved) : null;
+    try {
+      const saved = localStorage.getItem('studysync_user');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      localStorage.removeItem('studysync_user');
+      return null;
+    }
   });
   const [loading, setLoading] = useState(true);
 
@@ -20,10 +25,12 @@ export function AuthProvider({ children }) {
       const res = await api.get('/auth/me');
       setUser(res.data);
       localStorage.setItem('studysync_user', JSON.stringify(res.data));
-    } catch {
-      localStorage.removeItem('studysync_token');
-      localStorage.removeItem('studysync_user');
-      setUser(null);
+    } catch (err) {
+      if (err.response?.status === 401 || err.response?.status === 403) {
+        localStorage.removeItem('studysync_token');
+        localStorage.removeItem('studysync_user');
+        setUser(null);
+      }
     } finally {
       setLoading(false);
     }

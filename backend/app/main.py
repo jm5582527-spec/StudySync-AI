@@ -5,9 +5,10 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
 from app.core.config import get_settings
-from app.database import Base, engine, SessionLocal
+from app.database import Base, engine, SessionLocal, is_persistent_db, is_sqlite
 from app.models.models import User, AcademicCategory
 from app.auth import hash_password
+from app.services.email_service import is_smtp_configured
 from app.routers import (
     auth,
     users,
@@ -52,9 +53,6 @@ def init_db():
                         is_active=True,
                     )
                 )
-            elif existing_admin.role == "admin":
-                existing_admin.hashed_password = hash_password(admin_password)
-                existing_admin.is_active = True
 
         # Seed default academic categories if empty
         if db.query(AcademicCategory).count() == 0:
@@ -116,5 +114,11 @@ app.include_router(admin.router, prefix=API_PREFIX)
 
 @app.get("/health")
 def health_check():
-    return {"status": "healthy", "app": settings.APP_NAME}
+    return {
+        "status": "healthy",
+        "app": settings.APP_NAME,
+        "database_backend": "sqlite" if is_sqlite else "postgresql",
+        "database_persistent": is_persistent_db(),
+        "smtp_configured": is_smtp_configured(),
+    }
 
