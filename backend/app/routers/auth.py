@@ -142,7 +142,8 @@ def forgot_password(request: Request, payload: ForgotPasswordRequest, db: Sessio
             detail="Email delivery is not configured on the server. Set SMTP_HOST, SMTP_USER, and SMTP_PASSWORD.",
         )
 
-    user = db.query(User).filter(User.email == payload.email.lower().strip()).first()
+    clean_email = payload.email.lower().strip()
+    user = db.query(User).filter(func.lower(User.email) == clean_email).first()
     if user and user.is_active:
         raw_token, hashed_token = generate_reset_token()
         user.reset_token_hash = hashed_token

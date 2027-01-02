@@ -301,3 +301,98 @@ def test_academic_flow_planner_prediction_and_ai():
     assert chat.json()["role"] == "assistant"
     assert len(chat.json()["content"]) > 10
 
+
+def test_universal_forgot_password_multi_user(monkeypatch):
+    """
+    Verify any registered user can request a reset link sent to their own email
+    using only the server's configured SMTP sender, with unique single-use expiring tokens.
+    """
+    _register_and_login("alice.reset@test.edu", "Alice Reset")
+    _register_and_login("bob.reset@test.edu", "Bob Reset")
+
+    sent_messages = []
+
+    class DummySMTP:
+        def __init__(self, host, port, timeout=15):
+            self.host = host
+            self.port = port
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def starttls(self):
+            pass
+
+        def login(self, user, password):
+            assert user == "sender@studysync.ai"
+            assert password == "server-app-password"
+
+        def send_message(self, msg):
+            sent_messages.append(msg)
+
+    import re
+    import smtplib
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("SMTP_HOST", "smtp.gmail.com")
+    monkeypatch.setenv("SMTP_PORT", "587")
+    monkeypatch.setenv("SMTP_USER", "sender@studysync.ai")
+    monkeypatch.setenv("SMTP_PASSWORD", "server-app-password")
+    monkeypatch.setenv("SMTP_FROM_EMAIL", "sender@studysync.ai")
+    monkeypatch.setenv("FRONTEND_URL", "https://studysync-ai-edu.vercel.app")
+    get_settings.cache_clear()
+    monkeypatch.setattr(smtplib, "SMTP", DummySMTP)
+
+    try:
+        # Both users request password resets
+        r_alice = client.post("/api/v1/auth/forgot-password", json={"email": "Alice.Reset@test.edu"})
+        r_bob = client.post("/api/v1/auth/forgot-password", json={"email": "bob.reset@test.edu"})
+        assert r_alice.status_code == 200
+        assert r_bob.status_code == 200
+        assert len(sent_messages) == 2
+
+        alice_msg, bob_msg = sent_messages[0], sent_messages[1]
+        assert alice_msg["To"] == "alice.reset@test.edu"
+        assert bob_msg["To"] == "bob.reset@test.edu"
+        assert "sender@studysync.ai" in alice_msg["From"]
+        assert "sender@studysync.ai" in bob_msg["From"]
+
+        alice_match = re.search(r"https://studysync-ai-edu\.vercel\.app/reset-password\?token=([^\s<]+)", alice_msg.get_body(preferencelist=("plain",)).get_content())
+        bob_match = re.search(r"https://studysync-ai-edu\.vercel\.app/reset-password\?token=([^\s<]+)", bob_msg.get_body(preferencelist=("plain",)).get_content())
+        assert alice_match and bob_match
+        alice_token = alice_match.group(1)
+        bob_token = bob_match.group(1)
+        assert alice_token != bob_token
+
+        # Reset Alice's password using Alice's token
+        reset_res = client.post(
+            "/api/v1/auth/reset-password",
+            json={
+                "token": alice_token,
+                "new_password": "NewAlicePassword!9",
+                "confirm_password": "NewAlicePassword!9",
+            },
+        )
+        assert reset_res.status_code == 200
+
+        # Token cannot be reused
+        reuse_res = client.post(
+            "/api/v1/auth/reset-password",
+            json={
+                "token": alice_token,
+                "new_password": "AnotherPassword!9",
+                "confirm_password": "AnotherPassword!9",
+            },
+        )
+        assert reuse_res.status_code == 400
+
+        # Alice logs in with new password, old password fails, Bob's original password still works
+        assert client.post("/api/v1/auth/login", json={"email": "alice.reset@test.edu", "password": "Password123!"}).status_code == 401
+        assert client.post("/api/v1/auth/login", json={"email": "alice.reset@test.edu", "password": "NewAlicePassword!9"}).status_code == 200
+        assert client.post("/api/v1/auth/login", json={"email": "bob.reset@test.edu", "password": "Password123!"}).status_code == 200
+    finally:
+        get_settings.cache_clear()
+
