@@ -8,7 +8,11 @@ from app.core.config import get_settings
 from app.database import Base, engine, SessionLocal, is_persistent_db, is_sqlite
 from app.models.models import User, AcademicCategory
 from app.auth import hash_password
-from app.services.email_service import is_email_configured, get_email_provider
+from app.services.email_service import (
+    is_email_configured,
+    get_email_provider,
+    get_email_diagnostics,
+)
 from app.routers import (
     auth,
     users,
@@ -133,5 +137,6 @@ def health_check():
         "database_persistent": is_persistent_db(),
         "email_configured": is_email_configured(),
         "email_provider": get_email_provider(),
+        "email_diagnostics": get_email_diagnostics(),
     }
 

@@ -1,5 +1,6 @@
 import html
 import logging
+import os
 from email.utils import formataddr, parseaddr
 import httpx
 from app.core.config import get_settings
@@ -7,31 +8,65 @@ from app.core.config import get_settings
 logger = logging.getLogger(__name__)
 
 
-def get_email_provider() -> str:
+def _clean_env_value(val: str) -> str:
+    cleaned = (val or "").strip()
+    if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in ('"', "'"):
+        cleaned = cleaned[1:-1].strip()
+    return cleaned
+
+
+def _get_resend_api_key() -> str:
     settings = get_settings()
-    return "resend" if settings.RESEND_API_KEY.strip() else "none"
+    return _clean_env_value(os.environ.get("RESEND_API_KEY") or settings.RESEND_API_KEY)
+
+
+def _get_email_from() -> str:
+    settings = get_settings()
+    return _clean_env_value(os.environ.get("EMAIL_FROM") or settings.EMAIL_FROM)
+
+
+def _get_frontend_url() -> str:
+    settings = get_settings()
+    return _clean_env_value(os.environ.get("FRONTEND_URL") or settings.FRONTEND_URL).rstrip("/")
+
+
+def get_email_provider() -> str:
+    return "resend" if _get_resend_api_key() else "none"
+
+
+def get_email_diagnostics() -> dict:
+    return {
+        "resend_key_present": bool(_get_resend_api_key()),
+        "email_from_present": bool(_get_email_from()),
+        "frontend_url_present": bool(_get_frontend_url()),
+    }
 
 
 def is_email_configured() -> bool:
-    settings = get_settings()
-    return bool(settings.RESEND_API_KEY.strip() and settings.EMAIL_FROM.strip())
+    return bool(_get_resend_api_key() and _get_email_from())
 
 
 def send_password_reset_email(to_email: str, full_name: str, raw_token: str) -> None:
     """Send a password-reset link over HTTPS using the Resend API."""
-    settings = get_settings()
-    if not is_email_configured():
+    api_key = _get_resend_api_key()
+    email_from = _get_email_from()
+    if not api_key or not email_from:
+        logger.warning(
+            "Resend email API not configured (resend_key_present=%s, email_from_present=%s)",
+            bool(api_key),
+            bool(email_from),
+        )
         raise RuntimeError(
             "Resend email API is not configured. Set RESEND_API_KEY and EMAIL_FROM."
         )
 
-    _, from_addr = parseaddr(settings.EMAIL_FROM.strip())
-    from_addr = from_addr or settings.EMAIL_FROM.strip()
+    _, from_addr = parseaddr(email_from)
+    from_addr = from_addr or email_from
 
     recipient = to_email.strip()
     recipient_name = full_name.strip() or "Student"
     safe_name = html.escape(recipient_name)
-    frontend_base = settings.FRONTEND_URL.strip().rstrip("/")
+    frontend_base = _get_frontend_url()
     reset_link = f"{frontend_base}/reset-password?token={raw_token}"
 
     subject = "StudySync AI — Password Reset Request"
@@ -67,7 +102,7 @@ def send_password_reset_email(to_email: str, full_name: str, raw_token: str) -> 
             resp = client.post(
                 "https://api.resend.com/emails",
                 headers={
-                    "Authorization": f"Bearer {settings.RESEND_API_KEY.strip()}",
+                    "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json",
                 },
                 json={
