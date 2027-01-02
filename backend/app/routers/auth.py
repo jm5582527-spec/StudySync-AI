@@ -159,11 +159,18 @@ def forgot_password(request: Request, payload: ForgotPasswordRequest, db: Sessio
             user.reset_token_hash = None
             user.reset_token_expires = None
             db.commit()
+            provider_msg = ""
+            try:
+                data = exc.response.json()
+                if isinstance(data, dict) and isinstance(data.get("message"), str):
+                    provider_msg = f" ({data['message']})"
+            except Exception:
+                pass
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail=(
-                    f"Email provider rejected the request (HTTP {exc.response.status_code}). "
-                    "Verify your API key and that EMAIL_FROM is a verified sender."
+                    f"Email provider rejected the request (HTTP {exc.response.status_code}){provider_msg}. "
+                    "Verify RESEND_API_KEY and that EMAIL_FROM uses a domain verified in Resend."
                 ),
             )
         except Exception:
